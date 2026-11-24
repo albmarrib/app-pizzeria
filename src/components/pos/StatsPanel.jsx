@@ -4,6 +4,7 @@ import { db } from '../../firebase/config';
 import { BarChart3, Banknote, CreditCard, ShoppingBag, TrendingUp, CheckCircle2, Calendar, ListOrdered, AlertCircle, Download, Receipt, FileText, Printer } from 'lucide-react';
 import StatCard from './StatCard';
 import { printCompletedOrdersReport, printClosingTicketZ } from '../../utils/printer';
+import * as XLSX from 'xlsx';
 
 const StatsPanel = () => {
   const [stats, setStats] = useState({
@@ -359,19 +360,8 @@ const StatsPanel = () => {
         console.warn("No se pudieron precargar facturas nominativas:", errInvoices);
       }
 
-      const escapeCSV = (val) => {
-        if (val === null || val === undefined) return '';
-        const s = String(val).replace(/\r?\n|\r/g, ' ').trim();
-        if (s.includes(';') || s.includes('"')) {
-          return `"${s.replace(/"/g, '""')}"`;
-        }
-        return s;
-      };
-
-      const formatNum = (num) => {
-        const n = Number(num) || 0;
-        return n.toFixed(2).replace('.', ',');
-      };
+      const round2 = (num) => Math.round((Number(num) || 0) * 100) / 100;
+      const formatNum = (num) => (Number(num) || 0).toFixed(2).replace('.', ',');
 
       const headers = [
         "Fecha",
@@ -508,22 +498,22 @@ const StatsPanel = () => {
           timeStr,
           shortId,
           orderData.id,
-          escapeCSV(docType),
-          escapeCSV(invoiceNum),
-          escapeCSV(customerNif),
-          escapeCSV(customerName),
-          escapeCSV(orderTypeStr),
-          escapeCSV(methodStr),
-          formatNum(base10),
-          formatNum(iva10),
-          formatNum(base21),
-          formatNum(iva21),
-          formatNum(totalBase),
-          formatNum(totalIVA),
-          formatNum(totalFacturado),
-          formatNum(cashAmount),
-          formatNum(cardAmount)
-        ].join(';');
+          docType,
+          invoiceNum,
+          customerNif,
+          customerName,
+          orderTypeStr,
+          methodStr,
+          round2(base10),
+          round2(iva10),
+          round2(base21),
+          round2(iva21),
+          round2(totalBase),
+          round2(totalIVA),
+          round2(totalFacturado),
+          round2(cashAmount),
+          round2(cardAmount)
+        ];
       });
 
       const totalsRow = [
@@ -537,30 +527,47 @@ const StatsPanel = () => {
         '',
         '',
         '',
-        formatNum(grandBase10),
-        formatNum(grandIva10),
-        formatNum(grandBase21),
-        formatNum(grandIva21),
-        formatNum(grandTotalBase),
-        formatNum(grandTotalIVA),
-        formatNum(grandTotalCobrado),
-        formatNum(grandCash),
-        formatNum(grandCard)
-      ].join(';');
+        round2(grandBase10),
+        round2(grandIva10),
+        round2(grandBase21),
+        round2(grandIva21),
+        round2(grandTotalBase),
+        round2(grandTotalIVA),
+        round2(grandTotalCobrado),
+        round2(grandCash),
+        round2(grandCard)
+      ];
 
-      const csvContent = "\uFEFF" + headers.join(';') + '\n' + rows.join('\n') + '\n' + totalsRow + '\n';
+      const aoa = [headers, ...rows, totalsRow];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
 
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      link.setAttribute("download", `Facturacion_Gestoria_${startDate}_al_${endDate}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      // Formato numérico de 2 decimales para las columnas de importes (índices 10 al 18)
+      const range = XLSX.utils.decode_range(ws['!ref']);
+      for (let R = 1; R <= range.e.r; R++) {
+        for (let C = 10; C <= 18; C++) {
+          const cellRef = XLSX.utils.encode_cell({ r: R, c: C });
+          if (ws[cellRef] && typeof ws[cellRef].v === 'number') {
+            ws[cellRef].z = '#,##0.00';
+          }
+        }
+      }
+
+      // Autoajustar ancho de columnas
+      ws['!cols'] = headers.map((h, i) => {
+        let maxLen = h.length;
+        rows.forEach(r => {
+          const val = r[i] !== undefined && r[i] !== null ? String(r[i]) : '';
+          if (val.length > maxLen) maxLen = val.length;
+        });
+        return { wch: Math.min(Math.max(maxLen + 3, 12), 40) };
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Facturación');
+      XLSX.writeFile(wb, `Facturacion_Gestoria_${startDate}_al_${endDate}.xlsx`);
     } catch(err) {
       console.error(err);
-      alert('Error exportando archivo de gestoría');
+      alert('Error exportando archivo Excel de gestoría');
     }
   };
 
@@ -587,7 +594,7 @@ const StatsPanel = () => {
 
       closings.sort((a, b) => (a.periodStart || '').localeCompare(b.periodStart || ''));
 
-      const formatNum = (num) => Number(num || 0).toFixed(2).replace('.', ',');
+      const round2 = (num) => Math.round((Number(num) || 0) * 100) / 100;
       const headers = [
         "Fecha Arqueo",
         "Periodo Inicio",
@@ -621,11 +628,11 @@ const StatsPanel = () => {
           c.periodStart || '',
           c.periodEnd || '',
           orders,
-          formatNum(sales),
-          formatNum(cash),
-          formatNum(card),
+          round2(sales),
+          round2(cash),
+          round2(card),
           c.closedBy || 'Admin'
-        ].join(';');
+        ];
       });
 
       const totalsRow = [
@@ -633,21 +640,37 @@ const StatsPanel = () => {
         '',
         '',
         grandOrders,
-        formatNum(grandSales),
-        formatNum(grandCash),
-        formatNum(grandCard),
+        round2(grandSales),
+        round2(grandCash),
+        round2(grandCard),
         ''
-      ].join(';');
+      ];
 
-      const csvContent = "\uFEFF" + headers.join(';') + '\n' + rows.join('\n') + '\n' + totalsRow + '\n';
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      link.setAttribute("download", `Cierres_Caja_${startDate}_al_${endDate}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      const aoa = [headers, ...rows, totalsRow];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+      const range = XLSX.utils.decode_range(ws['!ref']);
+      for (let R = 1; R <= range.e.r; R++) {
+        for (let C = 4; C <= 6; C++) {
+          const cellRef = XLSX.utils.encode_cell({ r: R, c: C });
+          if (ws[cellRef] && typeof ws[cellRef].v === 'number') {
+            ws[cellRef].z = '#,##0.00';
+          }
+        }
+      }
+
+      ws['!cols'] = headers.map((h, i) => {
+        let maxLen = h.length;
+        rows.forEach(r => {
+          const val = r[i] !== undefined && r[i] !== null ? String(r[i]) : '';
+          if (val.length > maxLen) maxLen = val.length;
+        });
+        return { wch: Math.min(Math.max(maxLen + 3, 14), 35) };
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Cierres de Caja');
+      XLSX.writeFile(wb, `Cierres_Caja_${startDate}_al_${endDate}.xlsx`);
     } catch (err) {
       console.error("Error exportando cierres de caja:", err);
       alert("Hubo un error al exportar los cierres de caja.");

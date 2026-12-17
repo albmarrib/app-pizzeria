@@ -42,6 +42,7 @@ const StatsPanel = () => {
 
   const [startDate, setStartDate] = useState(formatDateForInput(defaultStart));
   const [endDate, setEndDate] = useState(formatDateForInput(defaultEnd));
+  const [dateError, setDateError] = useState('');
   
   const [isLoading, setIsLoading] = useState(true);
   const [isClosing, setIsClosing] = useState(false);
@@ -66,16 +67,57 @@ const StatsPanel = () => {
     fetchSettings();
   }, []);
 
+  const parseValidDate = (dateStr) => {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+    const [year, month, day] = dateStr.split('-').map(Number);
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+      return null;
+    }
+    return d;
+  };
+
+  const handleDateInputChange = (setter, e) => {
+    const val = e.target.value;
+    if (e.target.validity?.badInput) {
+      setDateError('La fecha introducida no existe en el calendario (por ejemplo, noviembre solo tiene 30 días). Selecciona una fecha válida en el calendario.');
+      setter('');
+      return;
+    }
+    setter(val);
+    if (!val) {
+      setDateError('Selecciona una fecha de inicio y de fin válidas.');
+    } else {
+      setDateError('');
+    }
+  };
+
   useEffect(() => {
     fetchStats();
   }, [startDate, endDate]);
 
   const fetchStats = async () => {
+    const parsedStart = parseValidDate(startDate);
+    const parsedEnd = parseValidDate(endDate);
+
+    if (!parsedStart || !parsedEnd) {
+      setDateError('Fecha no válida. Comprueba que el día exista en el calendario (por ejemplo, noviembre solo tiene 30 días).');
+      setIsLoading(false);
+      return;
+    }
+
+    if (parsedStart > parsedEnd) {
+      setDateError('La fecha de inicio no puede ser posterior a la fecha de fin.');
+      setIsLoading(false);
+      return;
+    }
+
+    setDateError('');
     setIsLoading(true);
     try {
-      const start = new Date(startDate);
+      const start = new Date(parsedStart);
       start.setHours(0, 0, 0, 0);
-      const end = new Date(endDate);
+      const end = new Date(parsedEnd);
       end.setHours(23, 59, 59, 999);
 
       const q = query(
@@ -331,10 +373,16 @@ const StatsPanel = () => {
   };
 
   const handleExportCSV = async () => {
+    const parsedStart = parseValidDate(startDate);
+    const parsedEnd = parseValidDate(endDate);
+    if (!parsedStart || !parsedEnd || parsedStart > parsedEnd) {
+      alert('Selecciona un rango de fechas válido antes de exportar.');
+      return;
+    }
     try {
-      const start = new Date(startDate);
+      const start = new Date(parsedStart);
       start.setHours(0, 0, 0, 0);
-      const end = new Date(endDate);
+      const end = new Date(parsedEnd);
       end.setHours(23, 59, 59, 999);
 
       const q = query(
@@ -686,13 +734,14 @@ const StatsPanel = () => {
           <p className="text-gray-500 text-sm">Resumen de ventas y pedidos por rango de fechas.</p>
         </div>
         
-        <div className="flex items-center gap-3 bg-white p-2 rounded-xl border border-gray-200 shadow-sm">
+        <div className={`flex flex-wrap items-center gap-3 bg-white p-2 rounded-xl border shadow-sm ${dateError ? 'border-red-300 ring-2 ring-red-100' : 'border-gray-200'}`}>
           <div className="flex items-center gap-2 px-2">
-            <Calendar className="w-4 h-4 text-gray-400" />
+            <Calendar className={`w-4 h-4 ${dateError ? 'text-red-500' : 'text-gray-400'}`} />
             <input 
               type="date" 
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => handleDateInputChange(setStartDate, e)}
+              onInput={(e) => handleDateInputChange(setStartDate, e)}
               className="text-sm font-medium text-gray-700 outline-none bg-transparent"
             />
           </div>
@@ -701,28 +750,32 @@ const StatsPanel = () => {
             <input 
               type="date" 
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => handleDateInputChange(setEndDate, e)}
+              onInput={(e) => handleDateInputChange(setEndDate, e)}
               className="text-sm font-medium text-gray-700 outline-none bg-transparent"
             />
           </div>
           <button 
             onClick={fetchStats}
-            className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-bold transition-colors ml-2"
+            disabled={Boolean(dateError)}
+            className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed text-gray-700 rounded-lg text-sm font-bold transition-colors ml-2"
           >
             Actualizar
           </button>
           <button 
             onClick={handleExportCSV}
+            disabled={Boolean(dateError)}
             title="Descargar libro de ventas e IVA para gestoría (Compatible 100% con Excel)"
-            className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg text-sm font-bold transition-colors ml-2 flex items-center gap-1.5 border border-emerald-200 shadow-sm cursor-pointer"
+            className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-700 rounded-lg text-sm font-bold transition-colors ml-2 flex items-center gap-1.5 border border-emerald-200 shadow-sm cursor-pointer"
           >
             <Download className="w-4 h-4" />
             Excel Gestoría
           </button>
           <button 
             onClick={handleExportClosingsCSV}
+            disabled={Boolean(dateError)}
             title="Descargar historial de cierres diarios de caja para Excel"
-            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-sm font-bold transition-colors ml-1 flex items-center gap-1.5 border border-blue-200 shadow-sm cursor-pointer"
+            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 disabled:cursor-not-allowed text-blue-700 rounded-lg text-sm font-bold transition-colors ml-1 flex items-center gap-1.5 border border-blue-200 shadow-sm cursor-pointer"
           >
             <Download className="w-4 h-4" />
             Cierres de Caja
@@ -730,7 +783,15 @@ const StatsPanel = () => {
         </div>
       </div>
 
-      {isLoading ? (
+      {dateError ? (
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-6 flex items-center gap-4 shadow-sm">
+          <AlertCircle className="w-8 h-8 text-red-500 shrink-0" />
+          <div>
+            <h3 className="font-bold text-base">Fecha seleccionada no válida</h3>
+            <p className="text-sm mt-1">{dateError}</p>
+          </div>
+        </div>
+      ) : isLoading ? (
         <div className="py-20 flex justify-center">
           <p className="text-gray-500 font-medium">Cargando estadísticas...</p>
         </div>
